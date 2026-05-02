@@ -50,6 +50,13 @@ usertrap(void)
   
   // save user program counter.
   p->trapframe->epc = r_sepc();
+uint64 scause = r_scause();
+if(scause == 13 || scause == 15){
+    printf("usertrap(): unexpected scause %p pid=%d\n", (void*)scause, p->pid);
+    printf("            sepc=%p stval=%p\n", (void*)r_sepc(), (void*)r_stval());
+    setkilled(p);
+  }
+  // --- END TRAP SPY ---
   
   if(r_scause() == 8){
     // system call
@@ -81,12 +88,8 @@ usertrap(void)
     kexit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2){
-    //new
-    p->yielded = 0 ; //as process has been interuppted by timer flag = 0
-    
+  if(which_dev == 2)
     yield();
-  }
 
   prepare_return();
 
@@ -156,12 +159,8 @@ kerneltrap()
   }
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2 && myproc() != 0){
-    //new 
-    struct proc *p = myproc() ;
-    p->yielded = 0 ;
+  if(which_dev == 2 && myproc() != 0)
     yield();
-  }
 
   // the yield() may have caused some traps to occur,
   // so restore trap registers for use by kernelvec.S's sepc instruction.

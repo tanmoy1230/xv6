@@ -80,8 +80,6 @@ sys_pause(void)
       release(&tickslock);
       return -1;
     }
-    
-    myproc()->yielded = 1 ;
     sleep(&ticks, &tickslock);
   }
   release(&tickslock);
@@ -108,17 +106,4 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
-}
-
-uint64
-sys_settickets(void)
-{   
-  int n ;
-  
-  argint(0, &n) ;
-  
-  if(n < 1 ) return -1 ;
-  
-  myproc()->tickets = n ;
-  return 0 ;
 }
