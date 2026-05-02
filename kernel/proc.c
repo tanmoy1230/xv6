@@ -6,6 +6,13 @@
 #include "proc.h"
 #include "defs.h"
 
+//random function to pick a winner randomly
+int random(int max){
+  static unsigned int seed = 12345 ;
+  seed = seed * 1103515245 + 12345 ;
+  return (unsigned int) (seed/65536) % max ;
+}
+
 struct cpu cpus[NCPU];
 
 struct proc proc[NPROC];
@@ -124,6 +131,9 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
+  //new
+  p->tickets = 20 ; //giving every new process 20 tickets initially
+  p->yielded = 0 ; // by default flag is set to 0
 
   // Allocate a trapframe page.
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
@@ -275,6 +285,9 @@ kfork(void)
     return -1;
   }
   np->sz = p->sz;
+  
+  //new
+  np->tickets = p->tickets ; // the child inherits the parents ticket
 
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
@@ -435,28 +448,42 @@ scheduler(void)
     // to avoid a possible race between an interrupt
     // and wfi.
     intr_on();
-    intr_off();
-
-    int found = 0;
+    
+    int total_tickets = 0 ; //calculate total tickets of a runnable process
     for(p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
       if(p->state == RUNNABLE) {
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        p->state = RUNNING;
-        c->proc = p;
-        swtch(&c->context, &p->context);
-
-        // Process is done running for now.
-        // It should have changed its p->state before coming back.
-        c->proc = 0;
-        found = 1;
+        total_tickets += p->tickets ;
       }
       release(&p->lock);
     }
-    if(found == 0) {
-      // nothing to run; stop running on this core until an interrupt.
+    
+    if(total_tickets > 0 ){
+          int winner = random(total_tickets) ;
+          int current_sum = 0 ;
+          
+          for(p = proc ; p < &proc[NPROC] ;p++ ){
+              acquire(&p->lock) ;
+              if(p->state == RUNNABLE){
+                  current_sum += p->tickets ;
+                  
+                  if(current_sum > winner ) {
+                      p->state = RUNNING ;
+                      c->proc = p ;
+                      swtch(&c->context, &p->context) ;
+                      
+                      //after process is done running
+                      c->proc = 0 ;
+                      release(&p->lock) ;
+                      break ;
+                  }
+              }
+            release(&p->lock) ;
+        }
+    }
+    
+    else {
+      // nothing to run as total_tickets of runnable process is 0; stop running on this core until an interrupt.
       asm volatile("wfi");
     }
   }
@@ -483,6 +510,19 @@ sched(void)
     panic("sched RUNNING");
   if(intr_get())
     panic("sched interruptible");
+    
+  if(p->state == RUNNABLE){
+    if(p->tickets >5 ) p->tickets -= 5 ;
+  }
+  else if(p->state == SLEEPING && p->yielded == 1){
+    p->tickets += 5 ;
+    if(p->tickets > 500) p->tickets = 500;
+    p->yielded = 0 ;
+  }
+  
+  if(p->pid > 3 ){
+    printf("Process %s (PID %d) tickets: %d\n", p->name, p->pid, p->tickets);
+  }
 
   intena = mycpu()->intena;
   swtch(&p->context, &mycpu()->context);
@@ -495,6 +535,7 @@ yield(void)
 {
   struct proc *p = myproc();
   acquire(&p->lock);
+  
   p->state = RUNNABLE;
   sched();
   release(&p->lock);
@@ -552,6 +593,10 @@ sleep(void *chan, struct spinlock *lk)
   // so it's okay to release lk.
 
   acquire(&p->lock);  //DOC: sleeplock1
+  
+  //new 
+  p->yielded = 1 ; // sleep is only call when process yield cpu by itself because it is waiting for some other thing , as it yields before time interrupt yield = 1 
+  
   release(lk);
 
   // Go to sleep.

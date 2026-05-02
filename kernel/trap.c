@@ -81,8 +81,12 @@ usertrap(void)
     kexit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2)
+  if(which_dev == 2){
+    //new
+    p->yielded = 0 ; //as process has been interuppted by timer flag = 0
+    
     yield();
+  }
 
   prepare_return();
 
@@ -152,8 +156,12 @@ kerneltrap()
   }
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2 && myproc() != 0)
+  if(which_dev == 2 && myproc() != 0){
+    //new 
+    struct proc *p = myproc() ;
+    p->yielded = 0 ;
     yield();
+  }
 
   // the yield() may have caused some traps to occur,
   // so restore trap registers for use by kernelvec.S's sepc instruction.
